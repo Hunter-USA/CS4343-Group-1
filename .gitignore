@@ -228,3 +228,8 @@ data/*
 !data/.gitkeep
 features/*
 !features/.gitkeep
+
+# Presentation
+presentation/*
+!presentation/presentation.tex
+!presentation/presentation.pdf

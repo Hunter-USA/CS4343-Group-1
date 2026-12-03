@@ -1,0 +1,221 @@
+"""
+Train the genre CNN with the proposal's schedule (Adam, lr halving on plateau, early stopping on
+validation macro-F1). Outputs config.json, history.csv, best.pt and summary.json to runs/<run-name>/.
+
+    python train.py --run-name baseline
+    python train.py --run-name seg1s --segment-seconds 1   # one change per experiment run
+"""
+
+import argparse
+import json
+import random
+import time
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import torch
+from sklearn.metrics import accuracy_score, f1_score
+from torch import nn
+
+from fma_dataset import HOP_LENGTH, SR, make_dataloader
+from model import GenreCNN, count_parameters
+
+
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+
+    # data args
+    p.add_argument("--features-dir", type=Path, default=Path("features/fma_small"))
+    p.add_argument("--segment-seconds", type=float, default=3.0, help="segment length in seconds (RQ3)")
+    p.add_argument("--batch-size", type=int, default=32)
+    p.add_argument("--num-workers", type=int, default=4)
+
+    # model args
+    p.add_argument("--dropout", type=float, default=0.5)
+    p.add_argument("--no-batchnorm", action="store_true", help="disable batch norm in conv blocks (RQ2)")
+
+    # optimization args
+    p.add_argument("--epochs", type=int, default=50)
+    p.add_argument("--lr", type=float, default=1e-3)
+    p.add_argument("--weight-decay", type=float, default=1e-4)
+    p.add_argument("--lr-patience", type=int, default=5, help="epochs without val-loss improvement before halving lr")
+    p.add_argument("--early-stop-patience", type=int, default=10, help="epochs without val macro-F1 improvement before stopping")
+
+    # logging args
+    p.add_argument("--run-name", type=str, default=None, help="defaults to a timestamp")
+    p.add_argument("--runs-dir", type=Path, default=Path("runs"))
+    p.add_argument("--seed", type=int, default=42)
+    return p.parse_args()
+
+# seed
+def set_seed(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+
+# device
+def pick_device() -> torch.device:
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
+
+
+# full loop: train or eval over one pass of the loader
+def run_epoch(
+    model,
+    loader,
+    criterion,
+    device,
+    optimizer=None
+) -> dict[str, float]:
+    # train if optimizer is provided. otherwise run eval
+    training = optimizer is not None
+    model.train(training)
+
+    total_loss, probs, labels, tracks = 0.0, [], [], []
+    with torch.set_grad_enabled(training):
+
+        # input, label, track id
+        for x, y, tid in loader:
+            x, y = x.to(device), y.to(device)
+            logits = model(x)
+            loss = criterion(logits, y)
+
+            # if in training mode, update weights
+            if training:
+                optimizer.zero_grad()
+                loss.backward()
+                optimizer.step()
+
+            total_loss += loss.item() * len(y)
+            probs.append(torch.softmax(logits, dim=1).detach().cpu())
+            labels.append(y.cpu())
+            tracks.append(tid)
+
+    # combine batches and score segments + tracks
+    probs, labels, tracks = torch.cat(probs).numpy(), torch.cat(labels).numpy(), torch.cat(tracks).numpy()
+    track_probs, track_labels = track_level(probs, labels, tracks)
+
+    return {
+        "loss": total_loss / len(labels),
+        "seg_acc": accuracy_score(labels, probs.argmax(1)),
+        "seg_f1": f1_score(labels, probs.argmax(1), average="macro"),
+        "track_acc": accuracy_score(track_labels, track_probs.argmax(1)),
+        "track_f1": f1_score(track_labels, track_probs.argmax(1), average="macro"),
+    }
+
+
+def track_level(probs: np.ndarray, labels: np.ndarray, tracks: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Average segment probabilities per track. Returns (track_probs, track_labels)."""
+
+    track_probs = pd.DataFrame(probs).groupby(tracks).mean().to_numpy()
+    track_labels = pd.Series(labels).groupby(tracks).first().to_numpy()
+
+    return track_probs, track_labels
+
+
+def main() -> None:
+
+    # args, seed, device
+    args = parse_args()
+    set_seed(args.seed)
+    device = pick_device()
+
+    # metadata for output
+    run_name = args.run_name or datetime.now().strftime("%Y%m%d-%H%M%S")
+    run_dir = args.runs_dir / run_name
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    # prep data - calculate segment length in frames, convert config
+    segment_frames = int(SR * args.segment_seconds) // HOP_LENGTH
+    config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
+    config.update(run_name=run_name, segment_frames=segment_frames, device=str(device))
+
+    # build train/val dataloaders
+    train_loader, val_loader, _, genres = make_dataloader(
+        args.features_dir, batch_size=args.batch_size, num_workers=args.num_workers,
+        seed=args.seed, segment_frames=segment_frames,
+    )
+
+    # save run config
+    config["genres"] = genres
+    (run_dir / "config.json").write_text(json.dumps(config, indent=2))
+
+
+    # OUR MODEL: create GenreCNN model with optimizer and scheduler
+    model = GenreCNN(
+        n_classes=len(genres), dropout=args.dropout, use_batchnorm=not args.no_batchnorm,
+    ).to(device)
+    criterion = nn.CrossEntropyLoss()
+    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="min", factor=0.5, patience=args.lr_patience)
+
+    # log run metadata
+    print(f"Run {run_name} on {device} | {count_parameters(model):,} params | "
+          f"{segment_frames} frames/segment | genres: {genres}")
+
+    # prep early stopping and best model tracking
+    monitor_key = "track_f1"  # validation track-level macro-F1 drives early stopping and checkpointing
+    best_f1, best_epoch, epochs_without_improvement = -1.0, 0, 0
+    history = []
+
+    # training loop for each epoch
+    for epoch in range(1, args.epochs + 1):
+        start = time.time()
+        lr = optimizer.param_groups[0]["lr"]
+
+        # this puts run_epoch in training mode since an optimizer is provided
+        train_m = run_epoch(model, train_loader, criterion, device, optimizer)
+
+        # run_epoch in eval mode since no optimizer
+        val_m = run_epoch(model, val_loader, criterion, device)
+
+        # adjust lr
+        scheduler.step(val_m["loss"])
+
+        # record epoch's metrics
+        row = {"epoch": epoch, "lr": lr,
+               **{f"train_{k}": v for k, v in train_m.items()},
+               **{f"val_{k}": v for k, v in val_m.items()},
+               "seconds": round(time.time() - start, 1)}
+        history.append(row)
+        # rewritten every epoch so the file is current even if the run is interrupted
+        pd.DataFrame(history).to_csv(run_dir / "history.csv", index=False)
+
+        # boolean improved based on the monitor_key
+        improved = val_m[monitor_key] > best_f1
+
+        # if we have improved then update best metrics and save the model
+        if improved:
+            best_f1, best_epoch, epochs_without_improvement = val_m[monitor_key], epoch, 0
+            torch.save({"model_state": model.state_dict(), "config": config, "genres": genres,
+                        "epoch": epoch, "val_metrics": val_m}, run_dir / "best.pt")
+        else:
+            epochs_without_improvement += 1
+
+        # logging
+        print(f"[{epoch:02d}] lr {lr:.1e} | train loss {train_m['loss']:.3f} acc {train_m['seg_acc']:.3f} | "
+              f"val loss {val_m['loss']:.3f} seg acc {val_m['seg_acc']:.3f} f1 {val_m['seg_f1']:.3f} | "
+              f"track acc {val_m['track_acc']:.3f} f1 {val_m['track_f1']:.3f} | "
+              f"{row['seconds']}s{' *' if improved else ''}")
+
+        # EARLY STOPPING: break training loop if we go over patience
+        if epochs_without_improvement >= args.early_stop_patience:
+            print(f"Early stopping: no {monitor_key} improvement for {args.early_stop_patience} epochs.")
+            break
+
+    # load best model and print summary
+    best = torch.load(run_dir / "best.pt", map_location="cpu", weights_only=False)
+    summary = {"run_name": run_name, "best_epoch": best_epoch, "epochs_run": epoch,
+               "monitor": monitor_key, "best_val_metrics": best["val_metrics"]}
+    (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
+    print(f"Best epoch {best_epoch}: val {monitor_key} {best_f1:.3f}. Saved to {run_dir}")
+
+
+if __name__ == "__main__":
+    main()

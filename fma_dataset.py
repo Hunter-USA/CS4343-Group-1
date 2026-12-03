@@ -30,7 +30,7 @@ class FMADataset(Dataset):
     def __len__(self) -> int:
         return len(self.items)
 
-    def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor, str]:
+    def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor, int]:
         t, s = self.items[idx]
         spec = np.load(self.paths[t], mmap_mode="r")
         x = np.array(spec[:, s * self.seg:(s + 1) * self.seg], dtype=np.float32)
@@ -40,14 +40,15 @@ class FMADataset(Dataset):
                 self.tracks[t]
         )
 
-def make_dataloader(features_dir: str | Path, batch_size: int = 64, num_workers: int = 4, seed: int = 42) -> tuple[DataLoader, DataLoader, DataLoader, list[str]]:
+def make_dataloader(features_dir: str | Path, batch_size: int = 32, num_workers: int = 4, seed: int = 42, segment_frames: int = SEGMENT_FRAMES) -> tuple[DataLoader, DataLoader, DataLoader, list[str]]:
     """Create data loaders for the FMA dataset. Only thing that should be called in this file is this function.
 
     Args:
         features_dir (str | Path): Directory containing the FMA dataset features and manifest.
-        batch_size (int, optional): Batch size for the data loaders. Defaults to 64.
+        batch_size (int, optional): Batch size for the data loaders. Defaults to 32.
         num_workers (int, optional): Number of worker processes for the data loaders. Defaults to 4.
         seed (int, optional): Random seed for reproducibility. Defaults to 42.
+        segment_frames (int, optional): Spectrogram frames per segment. Defaults to SEGMENT_FRAMES (3 seconds).
 
     Returns:
         tuple[DataLoader, DataLoader, DataLoader, list[str]]: Training, validation, and test data loaders, and the list of genres.
@@ -61,7 +62,7 @@ def make_dataloader(features_dir: str | Path, batch_size: int = 64, num_workers:
     generator = torch.Generator().manual_seed(seed)
 
     def get_loader(split: str, shuffle: bool) -> DataLoader:
-        ds = FMADataset(manifest, split, stats_path, genre_to_index)
+        ds = FMADataset(manifest, split, stats_path, genre_to_index, segment_frames)
         print(f"{split}: {len(ds)} segments")
         return DataLoader(ds, batch_size=batch_size, shuffle=shuffle, num_workers=num_workers, pin_memory=torch.cuda.is_available(), persistent_workers=num_workers > 0, generator=generator)
 
@@ -73,7 +74,7 @@ if __name__ == "__main__":
     train_loader, val_loader, test_loader, genres = make_dataloader("features/fma_small")
     print("Genres:", genres)
     # test a single batch from the training loader, shape should be (batch_size, 1, num_mel_bins, time)
-    # for 3 seconds of audio of 128 mel bins and a batch of 64, that should be (64, 1, 128, 129)
+    # for 3 seconds of audio of 128 mel bins and a batch of 32, that should be (32, 1, 128, 129)
     x, y, tid = next(iter(train_loader))
     print("Batch:", tuple(x.shape), y[:16].tolist())
     print(f"Batch mean {x.mean():.3f}, std {x.std():.3f})")

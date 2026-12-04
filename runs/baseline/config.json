@@ -1,0 +1,28 @@
+{
+  "features_dir": "features/fma_small",
+  "segment_seconds": 3.0,
+  "batch_size": 32,
+  "num_workers": 2,
+  "dropout": 0.5,
+  "no_batchnorm": false,
+  "epochs": 50,
+  "lr": 0.001,
+  "weight_decay": 0.0001,
+  "lr_patience": 5,
+  "early_stop_patience": 10,
+  "run_name": "baseline",
+  "runs_dir": "/content/drive/MyDrive/genre_runs",
+  "seed": 42,
+  "segment_frames": 129,
+  "device": "cuda",
+  "genres": [
+    "Electronic",
+    "Experimental",
+    "Folk",
+    "Hip-Hop",
+    "Instrumental",
+    "International",
+    "Pop",
+    "Rock"
+  ]
+}

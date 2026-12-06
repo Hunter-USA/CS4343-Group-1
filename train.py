@@ -4,7 +4,7 @@ validation macro-F1). Outputs config.json, history.csv, best.pt and summary.json
 
     python train.py --run-name baseline
     python train.py --run-name seg1s --segment-seconds 1   # one change per experiment run
-    python train.py --run-name wide --model experiments/wide_cnn.py:WideCNN --model-kwargs '{"base_filters": 64}'
+    python train.py --run-name wide --model models/wide_cnn.py:WideCNN --model-kwargs '{"base_filters": 64}'
 
 --model takes any Python file defining an nn.Module whose constructor accepts n_classes and whose
 forward maps (batch, 1, n_mels, time) to (batch, n_classes) logits. --dropout / --no-batchnorm are
@@ -39,7 +39,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--num-workers", type=int, default=4)
 
     # model args
-    p.add_argument("--model", type=str, default="model.py:GenreCNN",
+    p.add_argument("--model", type=str, default="models/model.py:GenreCNN",
                    help="path/to/file.py[:ClassName]; class may be omitted if the file defines only one nn.Module")
     p.add_argument("--model-kwargs", type=json.loads, default={},
                    help='extra constructor kwargs as JSON, e.g. \'{"n_blocks": 5}\'')

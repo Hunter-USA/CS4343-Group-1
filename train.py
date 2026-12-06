@@ -4,9 +4,16 @@ validation macro-F1). Outputs config.json, history.csv, best.pt and summary.json
 
     python train.py --run-name baseline
     python train.py --run-name seg1s --segment-seconds 1   # one change per experiment run
+    python train.py --run-name wide --model experiments/wide_cnn.py:WideCNN --model-kwargs '{"base_filters": 64}'
+
+--model takes any Python file defining an nn.Module whose constructor accepts n_classes and whose
+forward maps (batch, 1, n_mels, time) to (batch, n_classes) logits. --dropout / --no-batchnorm are
+passed only if the constructor accepts dropout / use_batchnorm.
 """
 
 import argparse
+import importlib.util
+import inspect
 import json
 import random
 import time
@@ -20,7 +27,6 @@ from sklearn.metrics import accuracy_score, f1_score
 from torch import nn
 
 from fma_dataset import HOP_LENGTH, SR, make_dataloader
-from model import GenreCNN, count_parameters
 
 
 def parse_args() -> argparse.Namespace:
@@ -33,6 +39,10 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--num-workers", type=int, default=4)
 
     # model args
+    p.add_argument("--model", type=str, default="model.py:GenreCNN",
+                   help="path/to/file.py[:ClassName]; class may be omitted if the file defines only one nn.Module")
+    p.add_argument("--model-kwargs", type=json.loads, default={},
+                   help='extra constructor kwargs as JSON, e.g. \'{"n_blocks": 5}\'')
     p.add_argument("--dropout", type=float, default=0.5)
     p.add_argument("--no-batchnorm", action="store_true", help="disable batch norm in conv blocks (RQ2)")
 
@@ -63,6 +73,48 @@ def pick_device() -> torch.device:
     if torch.backends.mps.is_available():
         return torch.device("mps")
     return torch.device("cpu")
+
+# parameter counting
+def count_parameters(model: nn.Module) -> int:
+    return sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+# finds the model in the specified file
+def load_model_class(spec: str) -> tuple[type[nn.Module], Path]:
+    path_str, sep, class_name = spec.rpartition(":")
+    if not sep or not class_name.isidentifier():
+        path_str, class_name = spec, ""
+    path = Path(path_str)
+    if not path.is_file():
+        raise FileNotFoundError(f"Model file not found: {path}")
+
+    module_spec = importlib.util.spec_from_file_location(path.stem, path)
+    module = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(module)
+
+    if class_name:
+        cls = getattr(module, class_name, None)
+        if not (inspect.isclass(cls) and issubclass(cls, nn.Module)):
+            raise ValueError(f"{class_name} is not an nn.Module class in {path}")
+        return cls, path
+
+    # no class given: use the single nn.Module defined in this file
+    candidates = [c for _, c in inspect.getmembers(module, inspect.isclass)
+                  if issubclass(c, nn.Module) and c.__module__ == module.__name__]
+    if len(candidates) != 1:
+        names = ", ".join(c.__name__ for c in candidates) or "none"
+        raise ValueError(f"{path} defines {len(candidates)} nn.Module classes ({names}); "
+                         f"pick one with {path}:ClassName")
+    return candidates[0], path
+
+# build a model instance from its class and arguments
+def build_model(cls: type[nn.Module], n_classes: int, args: argparse.Namespace) -> tuple[nn.Module, dict]:
+    params = inspect.signature(cls.__init__).parameters
+    accepts_any = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+    optional = {"dropout": args.dropout, "use_batchnorm": not args.no_batchnorm}
+    kwargs = {"n_classes": n_classes,
+              **{k: v for k, v in optional.items() if accepts_any or k in params},
+              **args.model_kwargs}
+    return cls(**kwargs), kwargs
 
 
 # full loop: train or eval over one pass of the loader
@@ -142,21 +194,22 @@ def main() -> None:
         seed=args.seed, segment_frames=segment_frames,
     )
 
+    # build the model from --model
+    model_cls, model_file = load_model_class(args.model)
+    model, model_kwargs = build_model(model_cls, len(genres), args)
+    model = model.to(device)
+
     # save run config
-    config["genres"] = genres
+    config.update(genres=genres, model_class=model_cls.__name__, model_kwargs_resolved=model_kwargs)
     (run_dir / "config.json").write_text(json.dumps(config, indent=2))
 
-
-    # OUR MODEL: create GenreCNN model with optimizer and scheduler
-    model = GenreCNN(
-        n_classes=len(genres), dropout=args.dropout, use_batchnorm=not args.no_batchnorm,
-    ).to(device)
+    # optimizer and scheduler
     criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="min", factor=0.5, patience=args.lr_patience)
 
     # log run metadata
-    print(f"Run {run_name} on {device} | {count_parameters(model):,} params | "
+    print(f"Run {run_name} on {device} | {model_cls.__name__}({model_kwargs}) | {count_parameters(model):,} params | "
           f"{segment_frames} frames/segment | genres: {genres}")
 
     # prep early stopping and best model tracking

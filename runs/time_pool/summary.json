@@ -1,0 +1,13 @@
+{
+  "run_name": "time_pool",
+  "best_epoch": 13,
+  "epochs_run": 23,
+  "monitor": "track_f1",
+  "best_val_metrics": {
+    "loss": 1.4328068397045135,
+    "seg_acc": 0.555125,
+    "seg_f1": 0.5534832704511301,
+    "track_acc": 0.63,
+    "track_f1": 0.6256938867476357
+  }
+}

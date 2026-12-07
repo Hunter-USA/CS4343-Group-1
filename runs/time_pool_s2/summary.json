@@ -1,0 +1,13 @@
+{
+  "run_name": "time_pool_s2",
+  "best_epoch": 14,
+  "epochs_run": 24,
+  "monitor": "track_f1",
+  "best_val_metrics": {
+    "loss": 1.7251427233964205,
+    "seg_acc": 0.536,
+    "seg_f1": 0.5399755734590624,
+    "track_acc": 0.60875,
+    "track_f1": 0.6061544168413413
+  }
+}

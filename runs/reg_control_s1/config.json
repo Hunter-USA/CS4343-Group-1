@@ -1,0 +1,36 @@
+{
+  "features_dir": "features\\fma_small",
+  "segment_seconds": 3.0,
+  "batch_size": 32,
+  "num_workers": 2,
+  "model": "models/model_regularized.py:GenreCNN",
+  "model_kwargs": {},
+  "dropout": 0.5,
+  "no_batchnorm": false,
+  "epochs": 50,
+  "lr": 0.001,
+  "weight_decay": 0.0001,
+  "lr_patience": 5,
+  "early_stop_patience": 10,
+  "run_name": "reg_control_s1",
+  "runs_dir": "runs",
+  "seed": 1,
+  "segment_frames": 129,
+  "device": "cuda",
+  "genres": [
+    "Electronic",
+    "Experimental",
+    "Folk",
+    "Hip-Hop",
+    "Instrumental",
+    "International",
+    "Pop",
+    "Rock"
+  ],
+  "model_class": "GenreCNN",
+  "model_kwargs_resolved": {
+    "n_classes": 8,
+    "dropout": 0.5,
+    "use_batchnorm": true
+  }
+}

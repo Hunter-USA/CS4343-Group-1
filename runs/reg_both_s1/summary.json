@@ -1,0 +1,13 @@
+{
+  "run_name": "reg_both_s1",
+  "best_epoch": 25,
+  "epochs_run": 35,
+  "monitor": "track_f1",
+  "best_val_metrics": {
+    "loss": 1.2958120267577469,
+    "seg_acc": 0.578,
+    "seg_f1": 0.570401363536956,
+    "track_acc": 0.6225,
+    "track_f1": 0.6101881588188804
+  }
+}

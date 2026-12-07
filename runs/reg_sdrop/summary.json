@@ -1,0 +1,13 @@
+{
+  "run_name": "reg_sdrop",
+  "best_epoch": 16,
+  "epochs_run": 26,
+  "monitor": "track_f1",
+  "best_val_metrics": {
+    "loss": 1.2827289378643036,
+    "seg_acc": 0.584125,
+    "seg_f1": 0.5704740698860906,
+    "track_acc": 0.625,
+    "track_f1": 0.6065993301072772
+  }
+}

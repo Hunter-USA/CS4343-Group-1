@@ -1,0 +1,13 @@
+{
+  "run_name": "reg_mask",
+  "best_epoch": 17,
+  "epochs_run": 27,
+  "monitor": "track_f1",
+  "best_val_metrics": {
+    "loss": 1.3521260395478458,
+    "seg_acc": 0.57625,
+    "seg_f1": 0.5714705912507896,
+    "track_acc": 0.625,
+    "track_f1": 0.6124330529494427
+  }
+}

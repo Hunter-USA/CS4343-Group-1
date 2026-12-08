@@ -26,7 +26,7 @@ import torch
 from sklearn.metrics import accuracy_score, f1_score
 from torch import nn
 
-from fma_dataset import HOP_LENGTH, SR, make_dataloader
+from fma_dataset import load_feature_config, make_dataloader
 
 
 def parse_args() -> argparse.Namespace:
@@ -193,10 +193,11 @@ def main() -> None:
     run_dir = args.runs_dir / run_name
     run_dir.mkdir(parents=True, exist_ok=True)
 
-    # prep data - calculate segment length in frames, convert config
-    segment_frames = int(SR * args.segment_seconds) // HOP_LENGTH
+    # prep data - segment length in frames follows the hop length the features were extracted with (RQ2)
+    feature_config = load_feature_config(args.features_dir)
+    segment_frames = int(feature_config["sr"] * args.segment_seconds) // feature_config["hop_length"]
     config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
-    config.update(run_name=run_name, segment_frames=segment_frames, device=str(device))
+    config.update(run_name=run_name, segment_frames=segment_frames, feature_config=feature_config, device=str(device))
 
     # build train/val dataloaders
     train_loader, val_loader, _, genres = make_dataloader(
@@ -220,7 +221,8 @@ def main() -> None:
 
     # log run metadata
     print(f"Run {run_name} on {device} | {model_cls.__name__}({model_kwargs}) | {count_parameters(model):,} params | "
-          f"{segment_frames} frames/segment | genres: {genres}")
+          f"{feature_config['n_mels']} mels, hop {feature_config['hop_length']}, {segment_frames} frames/segment | "
+          f"genres: {genres}")
 
     # prep early stopping and best model tracking
     monitor_key = "track_macro_f1"  # validation track-level macro-F1 drives early stopping and checkpointing

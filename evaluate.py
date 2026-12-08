@@ -33,7 +33,8 @@ def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--runs-dir", type=Path, default=Path("runs"))
     p.add_argument("--runs", nargs="+", default=None, help="run names to evaluate (default: the baseline and reg_time_pool runs in DEFAULT_RUNS)")
-    p.add_argument("--features-dir", type=Path, default=Path("features/fma_small"))
+    p.add_argument("--features-dir", type=Path, default=Path("features/fma_small"),
+                   help="used only for runs whose config.json has no features_dir; otherwise each run's own is used")
     p.add_argument("--split", choices=["test", "validation"], default="test")
     p.add_argument("--batch-size", type=int, default=64)
     p.add_argument("--num-workers", type=int, default=4)
@@ -72,6 +73,53 @@ def predict(model: nn.Module, loader, device: torch.device) -> tuple[float, np.n
     return total_loss / len(labels), torch.cat(probs).numpy(), labels, torch.cat(tracks).numpy()
 
 
+def run_features_dir(config: dict, default: Path) -> Path:
+    """The features directory a run was trained on (Windows-saved paths normalized), else default."""
+    features_dir = config.get("features_dir")
+    return Path(features_dir.replace("\\", "/")) if features_dir else Path(default)
+
+
+def evaluate_run(name: str, run_dir: Path, split: str, device: torch.device, loaders: dict,
+                 default_features_dir: Path, batch_size: int = 64, num_workers: int = 4,
+                 group: str | None = None) -> tuple[dict, list[dict]]:
+    """Score one run's best checkpoint on split and write run_dir/{split}_metrics.json.
+
+    loaders caches (loader, genres) by (features_dir, segment_frames) across calls. Returns the run's
+    results-table row and its per-genre F1 rows.
+    """
+    model, config, ckpt, model_path = load_run(run_dir)
+    group = group or model_path.stem
+
+    # each run is scored on the features it was trained on (RQ2 runs differ in n_mels / hop length)
+    features_dir = run_features_dir(config, default_features_dir)
+    frames = config["segment_frames"]
+    key = (str(features_dir), frames)
+    if key not in loaders:
+        _, val_loader, test_loader, genres = make_dataloader(features_dir, batch_size=batch_size, num_workers=num_workers, segment_frames=frames)
+        loaders[key] = (test_loader if split == "test" else val_loader, genres)
+    loader, genres = loaders[key]
+    if ckpt["genres"] != genres:
+        raise ValueError(f"{name}: checkpoint genres {ckpt['genres']} differ from the dataset's {genres}")
+
+    loss, probs, labels, tracks = predict(model.to(device), loader, device)
+    metrics = {k: float(v) for k, v in compute_metrics(loss, probs, labels, tracks).items()}
+
+    track_probs, track_labels = track_level(probs, labels, tracks)
+    report = classification_report(track_labels, track_probs.argmax(1), labels=list(range(len(genres))),target_names=genres, output_dict=True, zero_division=0)
+    per_genre = {g: {k: int(v) if k == "support" else float(v) for k, v in report[g].items()} for g in genres}
+
+    val_m = ckpt["val_metrics"]
+    result = {"run_name": name, "group": group, "model": config.get("model", DEFAULT_MODEL),
+              "seed": config["seed"], "best_epoch": ckpt["epoch"], "split": split,
+              "features_dir": str(features_dir), "metrics": metrics, "per_genre": per_genre}
+    (run_dir / f"{split}_metrics.json").write_text(json.dumps(result, indent=2))
+
+    row = {"group": group, "run": name, "seed": config["seed"], "best_epoch": ckpt["epoch"], "val_track_macro_f1": val_m.get("track_macro_f1", val_m.get("track_f1")),
+           **{f"{split}_{k}": v for k, v in metrics.items()}}
+    genre_rows = [{"group": group, "genre": g, "f1": per_genre[g]["f1-score"]} for g in genres]
+    return row, genre_rows
+
+
 def main() -> None:
     args = parse_args()
     device = pick_device()
@@ -81,34 +129,10 @@ def main() -> None:
     loaders = {}
     rows, genre_rows = [], []
     for name, group in runs.items():
-        run_dir = args.runs_dir / name
-        model, config, ckpt, model_path = load_run(run_dir)
-        group = group or model_path.stem
-
-        frames = config["segment_frames"]
-        if frames not in loaders:
-            _, val_loader, test_loader, genres = make_dataloader(args.features_dir, batch_size=args.batch_size, num_workers=args.num_workers, segment_frames=frames)
-            loaders[frames] = (test_loader if split == "test" else val_loader, genres)
-        loader, genres = loaders[frames]
-        if ckpt["genres"] != genres:
-            raise ValueError(f"{name}: checkpoint genres {ckpt['genres']} differ from the dataset's {genres}")
-
-        loss, probs, labels, tracks = predict(model.to(device), loader, device)
-        metrics = {k: float(v) for k, v in compute_metrics(loss, probs, labels, tracks).items()}
-
-        track_probs, track_labels = track_level(probs, labels, tracks)
-        report = classification_report(track_labels, track_probs.argmax(1), labels=list(range(len(genres))),target_names=genres, output_dict=True, zero_division=0)
-        per_genre = {g: {k: int(v) if k == "support" else float(v) for k, v in report[g].items()} for g in genres}
-
-        val_m = ckpt["val_metrics"]
-        result = {"run_name": name, "group": group, "model": config.get("model", DEFAULT_MODEL),
-                  "seed": config["seed"], "best_epoch": ckpt["epoch"], "split": split,
-                  "metrics": metrics, "per_genre": per_genre}
-        (run_dir / f"{split}_metrics.json").write_text(json.dumps(result, indent=2))
-
-        rows.append({"group": group, "run": name, "seed": config["seed"], "best_epoch": ckpt["epoch"], "val_track_macro_f1": val_m.get("track_macro_f1", val_m.get("track_f1")),
-                     **{f"{split}_{k}": v for k, v in metrics.items()}})
-        genre_rows += [{"group": group, "genre": g, "f1": per_genre[g]["f1-score"]} for g in genres]
+        row, g_rows = evaluate_run(name, args.runs_dir / name, split, device, loaders, args.features_dir,
+                                   args.batch_size, args.num_workers, group)
+        rows.append(row)
+        genre_rows += g_rows
 
     df = pd.DataFrame(rows)
     df.to_csv(args.runs_dir / f"{split}_results.csv", index=False)

@@ -100,13 +100,18 @@ def run_epoch(
     # combine batches and score segments + tracks
     probs, labels, tracks = torch.cat(probs).numpy(), torch.cat(labels).numpy(), torch.cat(tracks).numpy()
     track_probs, track_labels = track_level(probs, labels, tracks)
+    seg_pred, track_pred = probs.argmax(1), track_probs.argmax(1)
 
+    # macro-F1 averages per-genre F1 equally; micro-F1 pools all predictions
+    # (for single-label multiclass, micro-F1 equals accuracy)
     return {
         "loss": total_loss / len(labels),
-        "seg_acc": accuracy_score(labels, probs.argmax(1)),
-        "seg_f1": f1_score(labels, probs.argmax(1), average="macro"),
-        "track_acc": accuracy_score(track_labels, track_probs.argmax(1)),
-        "track_f1": f1_score(track_labels, track_probs.argmax(1), average="macro"),
+        "seg_acc": accuracy_score(labels, seg_pred),
+        "seg_macro_f1": f1_score(labels, seg_pred, average="macro"),
+        "seg_micro_f1": f1_score(labels, seg_pred, average="micro"),
+        "track_acc": accuracy_score(track_labels, track_pred),
+        "track_macro_f1": f1_score(track_labels, track_pred, average="macro"),
+        "track_micro_f1": f1_score(track_labels, track_pred, average="micro"),
     }
 
 
@@ -160,7 +165,7 @@ def main() -> None:
           f"{segment_frames} frames/segment | genres: {genres}")
 
     # prep early stopping and best model tracking
-    monitor_key = "track_f1"  # validation track-level macro-F1 drives early stopping and checkpointing
+    monitor_key = "track_macro_f1"  # validation track-level macro-F1 drives early stopping and checkpointing
     best_f1, best_epoch, epochs_without_improvement = -1.0, 0, 0
     history = []
 
@@ -200,8 +205,9 @@ def main() -> None:
 
         # logging
         print(f"[{epoch:02d}] lr {lr:.1e} | train loss {train_m['loss']:.3f} acc {train_m['seg_acc']:.3f} | "
-              f"val loss {val_m['loss']:.3f} seg acc {val_m['seg_acc']:.3f} f1 {val_m['seg_f1']:.3f} | "
-              f"track acc {val_m['track_acc']:.3f} f1 {val_m['track_f1']:.3f} | "
+              f"val loss {val_m['loss']:.3f} | "
+              f"seg acc {val_m['seg_acc']:.3f} f1 macro {val_m['seg_macro_f1']:.3f} micro {val_m['seg_micro_f1']:.3f} | "
+              f"track acc {val_m['track_acc']:.3f} f1 macro {val_m['track_macro_f1']:.3f} micro {val_m['track_micro_f1']:.3f} | "
               f"{row['seconds']}s{' *' if improved else ''}")
 
         # EARLY STOPPING: break training loop if we go over patience
@@ -214,7 +220,10 @@ def main() -> None:
     summary = {"run_name": run_name, "best_epoch": best_epoch, "epochs_run": epoch,
                "monitor": monitor_key, "best_val_metrics": best["val_metrics"]}
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
-    print(f"Best epoch {best_epoch}: val {monitor_key} {best_f1:.3f}. Saved to {run_dir}")
+    bm = best["val_metrics"]
+    print(f"Best epoch {best_epoch} (by val {monitor_key}): "
+          f"seg f1 macro {bm['seg_macro_f1']:.3f} micro {bm['seg_micro_f1']:.3f} | "
+          f"track f1 macro {bm['track_macro_f1']:.3f} micro {bm['track_micro_f1']:.3f}. Saved to {run_dir}")
 
 
 if __name__ == "__main__":

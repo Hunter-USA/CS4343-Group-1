@@ -10,7 +10,7 @@ SEGMENT_LENGTH = 3.0  # in seconds
 SEGMENT_FRAMES = int(SR * SEGMENT_LENGTH) // HOP_LENGTH
 
 class FMADataset(Dataset):
-    def __init__(self, manifest: pd.DataFrame, split: str, stats_path: str | Path, genre_to_index: dict, segment_frames: int = SEGMENT_FRAMES) -> None:
+    def __init__(self, manifest: pd.DataFrame, split: str, stats_path: str | Path, genre_to_index: dict, segment_frames: int = SEGMENT_FRAMES, random_crop: bool = False) -> None:
         df = manifest[manifest["ok"] & (manifest["split"] == split)]
         df = df[df["genre_top"].notna()]
 
@@ -19,8 +19,10 @@ class FMADataset(Dataset):
         self.mean = stats["mean"].astype(np.float32)[:, None]
         self.std = stats["std"].astype(np.float32)[:, None]
         self.seg = segment_frames
+        self.random_crop = random_crop  # training augmentation: random segment start instead of fixed grid
 
         first = np.load(df["feature_path"].iloc[0], mmap_mode="r")
+        self.n_frames = first.shape[1]
         n_segments = first.shape[1] // self.seg
         self.paths = df["feature_path"].tolist()
         self.labels = [genre_to_index[g] for g in df["genre_top"]]
@@ -34,7 +36,8 @@ class FMADataset(Dataset):
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor, int]:
         t, s = self.items[idx]
         spec = np.load(self.paths[t], mmap_mode="r")
-        x = np.array(spec[:, s * self.seg:(s + 1) * self.seg], dtype=np.float32)
+        start = int(torch.randint(0, self.n_frames - self.seg + 1, ())) if self.random_crop else s * self.seg
+        x = np.array(spec[:, start:start + self.seg], dtype=np.float32)
         x = (x - self.mean) / self.std
         return (torch.from_numpy(x).unsqueeze(0),
                 torch.tensor(self.labels[t], dtype=torch.long),
@@ -43,7 +46,7 @@ class FMADataset(Dataset):
 
 # change: make_datloader now takes in segment_frames so we can now test different segment lengths
 # also we used batch size 32 in our proposal so the default is changed too
-def make_dataloader(features_dir: str | Path, batch_size: int = 32, num_workers: int = 4, seed: int = 42, segment_frames: int = SEGMENT_FRAMES) -> tuple[DataLoader, DataLoader, DataLoader, list[str]]:
+def make_dataloader(features_dir: str | Path, batch_size: int = 32, num_workers: int = 4, seed: int = 42, segment_frames: int = SEGMENT_FRAMES, random_crop: bool = False) -> tuple[DataLoader, DataLoader, DataLoader, list[str]]:
     """Create data loaders for the FMA dataset. Only thing that should be called in this file is this function.
 
     Args:
@@ -52,6 +55,7 @@ def make_dataloader(features_dir: str | Path, batch_size: int = 32, num_workers:
         num_workers (int, optional): Number of worker processes for the data loaders. Defaults to 4.
         seed (int, optional): Random seed for reproducibility. Defaults to 42.
         segment_frames (int, optional): Spectrogram frames per segment. Defaults to SEGMENT_FRAMES (3 seconds).
+        random_crop (bool, optional): Draw training segments at random offsets (augmentation). Defaults to False.
 
     Returns:
         tuple[DataLoader, DataLoader, DataLoader, list[str]]: Training, validation, and test data loaders, and the list of genres.
@@ -65,7 +69,8 @@ def make_dataloader(features_dir: str | Path, batch_size: int = 32, num_workers:
     generator = torch.Generator().manual_seed(seed)
 
     def get_loader(split: str, shuffle: bool) -> DataLoader:
-        ds = FMADataset(manifest, split, stats_path, genre_to_index, segment_frames)
+        ds = FMADataset(manifest, split, stats_path, genre_to_index, segment_frames,
+                        random_crop=random_crop and split == "training")
         print(f"{split}: {len(ds)} segments")
         return DataLoader(ds, batch_size=batch_size, shuffle=shuffle, num_workers=num_workers, pin_memory=torch.cuda.is_available(), persistent_workers=num_workers > 0, generator=generator)
 

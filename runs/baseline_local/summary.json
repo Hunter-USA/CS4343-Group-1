@@ -1,0 +1,13 @@
+{
+  "run_name": "baseline",
+  "best_epoch": 17,
+  "epochs_run": 27,
+  "monitor": "track_f1",
+  "best_val_metrics": {
+    "loss": 1.820632527384325,
+    "seg_acc": 0.52175,
+    "seg_f1": 0.5283491201734245,
+    "track_acc": 0.59125,
+    "track_f1": 0.5953593555798709
+  }
+}

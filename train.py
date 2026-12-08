@@ -51,6 +51,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--weight-decay", type=float, default=1e-4)
     p.add_argument("--lr-patience", type=int, default=5, help="epochs without val-loss improvement before halving lr")
+    p.add_argument("--label-smoothing", type=float, default=0.0, help="cross-entropy label smoothing")
+    p.add_argument("--adamw", action="store_true", help="use AdamW (decoupled weight decay) instead of Adam")
+    p.add_argument("--random-crop", action="store_true", help="random training segment offsets (augmentation)")
     p.add_argument("--early-stop-patience", type=int, default=10, help="epochs without val macro-F1 improvement before stopping")
 
     # logging args
@@ -191,7 +194,7 @@ def main() -> None:
     # build train/val dataloaders
     train_loader, val_loader, _, genres = make_dataloader(
         args.features_dir, batch_size=args.batch_size, num_workers=args.num_workers,
-        seed=args.seed, segment_frames=segment_frames,
+        seed=args.seed, segment_frames=segment_frames, random_crop=args.random_crop,
     )
 
     # build the model from --model
@@ -204,8 +207,8 @@ def main() -> None:
     (run_dir / "config.json").write_text(json.dumps(config, indent=2))
 
     # optimizer and scheduler
-    criterion = nn.CrossEntropyLoss()
-    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    criterion = nn.CrossEntropyLoss(label_smoothing=args.label_smoothing)
+    optimizer = (torch.optim.AdamW if args.adamw else torch.optim.Adam)(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="min", factor=0.5, patience=args.lr_patience)
 
     # log run metadata

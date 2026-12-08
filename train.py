@@ -151,13 +151,18 @@ def run_epoch(
 
     # combine batches and score segments + tracks
     probs, labels, tracks = torch.cat(probs).numpy(), torch.cat(labels).numpy(), torch.cat(tracks).numpy()
+    return compute_metrics(total_loss / len(labels), probs, labels, tracks)
+
+
+def compute_metrics(loss: float, probs: np.ndarray, labels: np.ndarray, tracks: np.ndarray) -> dict[str, float]:
+    """Segment- and track-level metrics from per-segment softmax probabilities (also used by evaluate.py)."""
     track_probs, track_labels = track_level(probs, labels, tracks)
     seg_pred, track_pred = probs.argmax(1), track_probs.argmax(1)
 
     # macro-F1 averages per-genre F1 equally; micro-F1 pools all predictions
     # (for single-label multiclass, micro-F1 equals accuracy)
     return {
-        "loss": total_loss / len(labels),
+        "loss": loss,
         "seg_acc": accuracy_score(labels, seg_pred),
         "seg_macro_f1": f1_score(labels, seg_pred, average="macro"),
         "seg_micro_f1": f1_score(labels, seg_pred, average="micro"),

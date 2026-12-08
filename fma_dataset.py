@@ -2,12 +2,27 @@ from torch.utils.data import Dataset, DataLoader
 import pandas as pd
 import numpy as np
 from pathlib import Path
+import json
 import torch
 
 SR = 22050
-HOP_LENGTH = 512 
+HOP_LENGTH = 512
 SEGMENT_LENGTH = 3.0  # in seconds
 SEGMENT_FRAMES = int(SR * SEGMENT_LENGTH) // HOP_LENGTH
+
+# spectrogram settings of features extracted before feature_config.json existed (features/fma_small)
+DEFAULT_FEATURE_CONFIG = {"sr": SR, "n_fft": 2048, "hop_length": HOP_LENGTH, "n_mels": 128}
+
+
+def load_feature_config(features_dir: str | Path) -> dict:
+    """Spectrogram settings (sr, n_fft, hop_length, n_mels, ...) the features in features_dir were made with.
+
+    Reads feature_config.json written by logmel_conversion.py; falls back to DEFAULT_FEATURE_CONFIG when absent.
+    """
+    path = Path(features_dir) / "feature_config.json"
+    if path.is_file():
+        return {**DEFAULT_FEATURE_CONFIG, **json.loads(path.read_text())}
+    return dict(DEFAULT_FEATURE_CONFIG)
 
 class FMADataset(Dataset):
     def __init__(self, manifest: pd.DataFrame, split: str, stats_path: str | Path, genre_to_index: dict, segment_frames: int = SEGMENT_FRAMES) -> None:

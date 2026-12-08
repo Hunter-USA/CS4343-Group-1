@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from fma_dataset import load_feature_config
+
 ROOT = Path(__file__).resolve().parent
 
 MODEL = "models/model_regularized_time_pool.py:GenreCNN"
@@ -77,10 +79,25 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
+def features_ready(features_dir: Path) -> bool:
+    return (features_dir / "manifest.csv").is_file() and (features_dir / "mel_stats.npz").is_file()
+
+def check_features(cfg: Config) -> None:
+    if not features_ready(cfg.features_dir):
+        raise SystemExit(f"{cfg.name}: features not found in {cfg.features_dir}")
+    fc = load_feature_config(cfg.features_dir)
+    if (fc["n_mels"], fc["hop_length"]) != (cfg.n_mels, cfg.hop_length):
+        raise SystemExit(f"{cfg.name}: {cfg.features_dir} holds {fc['n_mels']} mels and hop {fc['hop_length']}, "
+                         f"expected {cfg.n_mels} and {cfg.hop_length}")
+
 def cmd_extract(args: argparse.Namespace) -> None:
     for n_mels, hop in sorted({(c.n_mels, c.hop_length) for c in CONFIGS}):
         out = Config("_", "_", n_mels=n_mels, hop_length=hop).features_dir
         if out == REF_FEATURES:
+            if not features_ready(out):
+                raise SystemExit(f"Reference features missing in {out}; build them with `python logmel_conversion.py`")
+            continue
+        if features_ready(out) and (out / "feature_config.json").is_file():
             continue
         cmd = [sys.executable, "logmel_conversion.py", "--audio-dir", str(args.audio_dir),
                "--metadata-dir", str(args.metadata_dir), "--subset", "small", "--out-dir", str(out),
@@ -98,9 +115,17 @@ def train_command(cfg: Config, seed: int, args: argparse.Namespace) -> list[str]
 
 
 def cmd_train(args: argparse.Namespace) -> None:
-    for seed in SEEDS:
-        for cfg in CONFIGS:
-            subprocess.run(train_command(cfg, seed, args), check=True)
+    todo = [(cfg, seed) for seed in SEEDS for cfg in CONFIGS
+            if not (args.runs_dir / cfg.run_name(seed) / "summary.json").is_file()]
+    for cfg in dict.fromkeys(c for c, _ in todo):
+        check_features(cfg)
+    for cfg, seed in todo:
+        subprocess.run(train_command(cfg, seed, args), check=True)
+
+def test_metrics_current(run_dir: Path) -> bool:
+    """True if test_metrics.json exists and was written after the checkpoint it scores."""
+    test, ckpt = run_dir / "test_metrics.json", run_dir / "best.pt"
+    return test.is_file() and test.stat().st_mtime >= ckpt.stat().st_mtime
 
 def cmd_evaluate(args: argparse.Namespace) -> None:
     from evaluate import evaluate_run
@@ -111,6 +136,8 @@ def cmd_evaluate(args: argparse.Namespace) -> None:
         loaders = {}
         for seed in SEEDS:
             name = cfg.run_name(seed)
+            if test_metrics_current(args.runs_dir / name):
+                continue
             evaluate_run(name, args.runs_dir / name, "test", device, loaders, cfg.features_dir,
                          num_workers=args.num_workers, group=cfg.name)
 
@@ -132,6 +159,9 @@ def load_records(args: argparse.Namespace) -> pd.DataFrame:
                    "train_track_macro_f1": at_best["train_track_macro_f1"],
                    "gap_track_macro_f1": at_best["train_track_macro_f1"] - at_best["val_track_macro_f1"],
                    "gap_loss": at_best["val_loss"] - at_best["train_loss"]}
+            if not test_metrics_current(run_dir):
+                raise SystemExit(f"{run_dir.name}: test metrics missing or older than best.pt; "
+                                 f"run `python rq2.py evaluate` first")
             test = json.loads((run_dir / "test_metrics.json").read_text())["metrics"]
             rec.update({f"test_{k}": v for k, v in test.items()})
             records.append(rec)

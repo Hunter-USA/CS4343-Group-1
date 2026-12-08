@@ -1,0 +1,13 @@
+{
+  "run_name": "mj_reg_wd1e3",
+  "best_epoch": 25,
+  "epochs_run": 35,
+  "monitor": "track_f1",
+  "best_val_metrics": {
+    "loss": 1.2952035818099976,
+    "seg_acc": 0.56875,
+    "seg_f1": 0.5596312656511409,
+    "track_acc": 0.615,
+    "track_f1": 0.6038878255195783
+  }
+}

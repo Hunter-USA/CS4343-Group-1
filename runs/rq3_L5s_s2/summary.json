@@ -1,0 +1,18 @@
+{
+  "run_name": "rq3_L5s_s2",
+  "best_epoch": 15,
+  "best_step": 30000,
+  "epochs_run": 20,
+  "steps_run": 40000,
+  "eval_every": 2000,
+  "monitor": "track_macro_f1",
+  "best_val_metrics": {
+    "loss": 1.2662529029821357,
+    "seg_acc": 0.594375,
+    "seg_macro_f1": 0.5857573189347822,
+    "seg_micro_f1": 0.594375,
+    "track_acc": 0.63,
+    "track_macro_f1": 0.6176665234735419,
+    "track_micro_f1": 0.63
+  }
+}

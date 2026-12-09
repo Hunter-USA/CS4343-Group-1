@@ -1,0 +1,23 @@
+{
+  "rq3_L3s_s1": {
+    "segment_seconds": 3.0,
+    "segment_frames": 129,
+    "split": "test",
+    "n_tracks": 800,
+    "n_frames": 1292
+  },
+  "rq3_L3s_s2": {
+    "segment_seconds": 3.0,
+    "segment_frames": 129,
+    "split": "test",
+    "n_tracks": 800,
+    "n_frames": 1292
+  },
+  "rq3_L3s_s3": {
+    "segment_seconds": 3.0,
+    "segment_frames": 129,
+    "split": "test",
+    "n_tracks": 800,
+    "n_frames": 1292
+  }
+}

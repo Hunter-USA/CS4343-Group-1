@@ -1,0 +1,71 @@
+{
+  "run_name": "rq3_L5s_s1",
+  "group": "L5s",
+  "model": "models/model_regularized_time_pool.py:GenreCNN",
+  "seed": 1,
+  "best_epoch": 18,
+  "best_step": 36000,
+  "split": "test",
+  "segment_seconds": 5.0,
+  "segment_frames": 215,
+  "features_dir": "features/fma_small",
+  "metrics": {
+    "loss": 1.588847711086273,
+    "seg_acc": 0.49916666666666665,
+    "seg_macro_f1": 0.4954179831913646,
+    "seg_micro_f1": 0.49916666666666665,
+    "track_acc": 0.535,
+    "track_macro_f1": 0.5300799373705282,
+    "track_micro_f1": 0.535
+  },
+  "per_genre": {
+    "Electronic": {
+      "precision": 0.6048387096774194,
+      "recall": 0.75,
+      "f1-score": 0.6696428571428571,
+      "support": 100
+    },
+    "Experimental": {
+      "precision": 0.323943661971831,
+      "recall": 0.46,
+      "f1-score": 0.38016528925619836,
+      "support": 100
+    },
+    "Folk": {
+      "precision": 0.2358490566037736,
+      "recall": 0.25,
+      "f1-score": 0.24271844660194175,
+      "support": 100
+    },
+    "Hip-Hop": {
+      "precision": 0.7777777777777778,
+      "recall": 0.84,
+      "f1-score": 0.8076923076923077,
+      "support": 100
+    },
+    "Instrumental": {
+      "precision": 0.5344827586206896,
+      "recall": 0.31,
+      "f1-score": 0.3924050632911392,
+      "support": 100
+    },
+    "International": {
+      "precision": 0.5669291338582677,
+      "recall": 0.72,
+      "f1-score": 0.6343612334801763,
+      "support": 100
+    },
+    "Pop": {
+      "precision": 0.6111111111111112,
+      "recall": 0.33,
+      "f1-score": 0.42857142857142855,
+      "support": 100
+    },
+    "Rock": {
+      "precision": 0.7654320987654321,
+      "recall": 0.62,
+      "f1-score": 0.6850828729281768,
+      "support": 100
+    }
+  }
+}

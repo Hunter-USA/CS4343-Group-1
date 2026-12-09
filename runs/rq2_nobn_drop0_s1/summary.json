@@ -1,0 +1,15 @@
+{
+  "run_name": "rq2_nobn_drop0_s1",
+  "best_epoch": 19,
+  "epochs_run": 29,
+  "monitor": "track_macro_f1",
+  "best_val_metrics": {
+    "loss": 1.4721594765670598,
+    "seg_acc": 0.558125,
+    "seg_macro_f1": 0.5563792890639176,
+    "seg_micro_f1": 0.558125,
+    "track_acc": 0.62125,
+    "track_macro_f1": 0.6150429921089602,
+    "track_micro_f1": 0.62125
+  }
+}

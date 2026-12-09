@@ -1,0 +1,15 @@
+{
+  "run_name": "rq2_mels256_s3",
+  "best_epoch": 21,
+  "epochs_run": 31,
+  "monitor": "track_macro_f1",
+  "best_val_metrics": {
+    "loss": 1.244918825007975,
+    "seg_acc": 0.592,
+    "seg_macro_f1": 0.5876333926390309,
+    "seg_micro_f1": 0.592,
+    "track_acc": 0.63625,
+    "track_macro_f1": 0.6279937608469941,
+    "track_micro_f1": 0.63625
+  }
+}

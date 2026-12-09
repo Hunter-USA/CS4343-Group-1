@@ -1,0 +1,15 @@
+{
+  "run_name": "rq2_mels32_s1",
+  "best_epoch": 28,
+  "epochs_run": 38,
+  "monitor": "track_macro_f1",
+  "best_val_metrics": {
+    "loss": 1.3590269201099872,
+    "seg_acc": 0.544375,
+    "seg_macro_f1": 0.5393227619146124,
+    "seg_micro_f1": 0.544375,
+    "track_acc": 0.5875,
+    "track_macro_f1": 0.5733887915414033,
+    "track_micro_f1": 0.5875
+  }
+}

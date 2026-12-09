@@ -1,0 +1,15 @@
+{
+  "run_name": "rq2_hop256_s3",
+  "best_epoch": 24,
+  "epochs_run": 34,
+  "monitor": "track_macro_f1",
+  "best_val_metrics": {
+    "loss": 1.2313347043581306,
+    "seg_acc": 0.594125,
+    "seg_macro_f1": 0.5821464932417947,
+    "seg_micro_f1": 0.594125,
+    "track_acc": 0.64125,
+    "track_macro_f1": 0.6253542604072835,
+    "track_micro_f1": 0.64125
+  }
+}

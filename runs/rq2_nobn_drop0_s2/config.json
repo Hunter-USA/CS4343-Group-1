@@ -1,0 +1,49 @@
+{
+  "features_dir": "features\\fma_small",
+  "segment_seconds": 3.0,
+  "batch_size": 32,
+  "num_workers": 4,
+  "model": "models/model_regularized_time_pool.py:GenreCNN",
+  "model_kwargs": {
+    "spatial_dropout": 0.1,
+    "freq_mask": 24,
+    "time_mask": 20
+  },
+  "dropout": 0.0,
+  "no_batchnorm": true,
+  "epochs": 50,
+  "lr": 0.001,
+  "weight_decay": 0.0001,
+  "lr_patience": 5,
+  "early_stop_patience": 10,
+  "run_name": "rq2_nobn_drop0_s2",
+  "runs_dir": "runs",
+  "seed": 2,
+  "segment_frames": 129,
+  "feature_config": {
+    "sr": 22050,
+    "n_fft": 2048,
+    "hop_length": 512,
+    "n_mels": 128
+  },
+  "device": "cuda",
+  "genres": [
+    "Electronic",
+    "Experimental",
+    "Folk",
+    "Hip-Hop",
+    "Instrumental",
+    "International",
+    "Pop",
+    "Rock"
+  ],
+  "model_class": "GenreCNN",
+  "model_kwargs_resolved": {
+    "n_classes": 8,
+    "dropout": 0.0,
+    "use_batchnorm": false,
+    "spatial_dropout": 0.1,
+    "freq_mask": 24,
+    "time_mask": 20
+  }
+}
